@@ -13,7 +13,7 @@ if not exist "%CSC%" (
 set "WPF=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF"
 if not exist "%WPF%\PresentationCore.dll" set "WPF=C:\Windows\Microsoft.NET\Framework\v4.0.30319\WPF"
 
-echo Building CloseGuard.exe v1.0.0 ...
+echo Building CloseGuard.exe v1.0.1 ...
 "%CSC%" /nologo /target:winexe /codepage:65001 /optimize+ /out:CloseGuard.exe ^
   /r:System.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll ^
   /r:System.Core.dll /r:System.Management.dll ^
@@ -31,9 +31,9 @@ if errorlevel 1 (
 
 echo [OK] CloseGuard.exe built.
 
-echo Building CloseGuard-Setup-1.0.0.exe ...
-if exist CloseGuard-Setup-1.0.0.exe del /q CloseGuard-Setup-1.0.0.exe
-"%CSC%" /nologo /target:winexe /codepage:65001 /optimize+ /out:CloseGuard-Setup-1.0.0.exe ^
+echo Building CloseGuard-Setup-1.0.1.exe ...
+if exist CloseGuard-Setup-1.0.1.exe del /q CloseGuard-Setup-1.0.1.exe
+"%CSC%" /nologo /target:winexe /codepage:65001 /optimize+ /out:CloseGuard-Setup-1.0.1.exe ^
   /r:System.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll ^
   /win32icon:CloseGuard.ico /resource:CloseGuard.ico,cg.ico ^
   /resource:CloseGuard.exe,cg_app.exe CloseGuard.Setup.cs CloseGuard.Setup.Version.cs
@@ -43,7 +43,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo [OK] CloseGuard-Setup-1.0.0.exe built.
+echo [OK] CloseGuard-Setup-1.0.1.exe built.
 pause
 
 

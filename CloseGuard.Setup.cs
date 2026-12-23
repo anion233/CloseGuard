@@ -17,7 +17,7 @@ namespace CloseGuardSetup
 {
     static class Ver
     {
-        public const string Num = "1.0.0";
+        public const string Num = "1.0.1";
         public const string Author = "-anion-";
         public const string AppName = "CloseGuard";
         public const string RunValue = "CloseGuard";

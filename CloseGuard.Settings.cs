@@ -839,6 +839,8 @@ namespace CloseGuard
         FlatBtn bModeFill, bModeFit, bModeTile, bModeCenter, bModeStretch;
         FlatBtn bExport, bImport, bOpenDir, bLog, bReset, bClearRules, bClose;
         FlatBtn bCheckUpd, bOpenExe;
+        LinkText lnAuthor;            // 关于页「作者 -anion-」：点开 GitHub 主页
+        LinkText lnRepo;              // 关于页「更新状态」后面的仓库地址：点开仓库
         Toggle tgStart;
         Slider slAlpha, slBlur, slScrim;
         Swatch[] sw;
@@ -1048,10 +1050,21 @@ namespace CloseGuard
             // ---- 关于 ----
             bCheckUpd = Btn("检查更新", 118, false);
             bOpenExe = Btn("打开程序位置", 132, false);
-            bCheckUpd.Click += delegate
-            {
-                Tip("更新源还没配：等仓库挂到 GitHub 后接上就能查了");
-            };
+            bCheckUpd.Click += delegate { CheckUpdate(); };
+            Pop.AttachTip(bCheckUpd, "连 GitHub 查最新发布，跟当前版本比一比");
+
+            // 作者名做成真的链接：悬停出下划线，点开 anion233 的 GitHub 主页
+            lnAuthor = new LinkText();
+            lnAuthor.Text = "作者 -anion-";
+            lnAuthor.Url = AuthorUrl;
+            Controls.Add(lnAuthor);
+
+            // 更新状态后面的仓库地址同样可点：直接打开仓库首页
+            lnRepo = new LinkText();
+            lnRepo.Text = "GitHub · anion233/CloseGuard";
+            lnRepo.Url = RepoUrl;
+            T.Bind(lnRepo, 9f, false);
+            Controls.Add(lnRepo);
             bOpenExe.Click += delegate { OpenFolder(Path.GetDirectoryName(Application.ExecutablePath)); };
 
             bClose = Btn("完成", 84, true);
@@ -1146,7 +1159,11 @@ namespace CloseGuard
             cfg.theme = mode;
             SyncSeg();
             Commit(true);
-            Tip(mode == "flat" ? "已切到平面主题" : "已切到雾玻璃主题");
+            // 三套主题各自的提示：像素风以前会错报成雾玻璃
+            string say = mode == "flat" ? "已切到平面主题"
+                       : mode == "pixel" ? "已切到像素风主题"
+                       : "已切到雾玻璃主题";
+            Tip(say);
         }
 
         void SetAccent(string key)
@@ -1465,7 +1482,8 @@ namespace CloseGuard
             // 先把所有页面控件藏起来，再按当前页打开
             Control[] all = new Control[] {
                 bGlass, bFlat, bPixel, bExtract, bPickImg, bPickVid, bClearBg, bModeFill, bModeFit, bModeTile, bModeCenter, bModeStretch,
-                slAlpha, slBlur, slScrim, bExport, bImport, bOpenDir, bLog, bReset, bClearRules, bCheckUpd, bOpenExe, tgStart };
+                slAlpha, slBlur, slScrim, bExport, bImport, bOpenDir, bLog, bReset, bClearRules, bCheckUpd, bOpenExe, tgStart,
+                lnAuthor, lnRepo };
             foreach (Control c in all) if (c != null) c.Visible = false;
             foreach (Swatch s in sw) s.Visible = false;
 
@@ -1536,9 +1554,13 @@ namespace CloseGuard
             }
             else if (page == 4)
             {
-                Show(bCheckUpd, bOpenExe);
+                Show(bCheckUpd, bOpenExe, lnAuthor, lnRepo);
                 bCheckUpd.SetBounds(cx, card.Top + 236, 118, 34);
                 bOpenExe.SetBounds(cx + 128, card.Top + 236, 132, 34);
+                // 跟画出来的「作者 -anion-」同一处：卡片左边距 26 + 图标列 72 + 版本号让位 132
+                lnAuthor.SetBounds(card.Left + 26 + 72 + 132, card.Top + 44, 150, 22);
+                // 更新状态那一行的值：标签宽 76 + 让位 8，占满剩余宽度
+                lnRepo.SetBounds(card.Left + 26 + 84, card.Top + 200, card.Width - 52 - 84, 22);
             }
             else
             {
@@ -1731,6 +1753,147 @@ namespace CloseGuard
                 new Rectangle(196, 144, W - 220, 22), TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
         }
 
+        // 仓库地址只在这一处：检查更新、发布页、作者链接都从它派生
+        internal const string RepoUrl = "https://github.com/anion233/CloseGuard";
+        internal const string ReleasesUrl = "https://github.com/anion233/CloseGuard/releases";
+        internal const string ReleasesLatestUrl = "https://github.com/anion233/CloseGuard/releases/latest";
+        internal const string AuthorUrl = "https://github.com/anion233";
+
+        static void OpenUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return;
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch
+            {
+                try { Process.Start(url); } catch { }
+            }
+        }
+
+        // ---------------- 检查更新：读 GitHub 最新 release 的 tag，和本机版本比 ----------------
+        void CheckUpdate()
+        {
+            if (bCheckUpd == null || bCheckUpd.Text == "检查中…") return;
+            bCheckUpd.Text = "检查中…";
+            bCheckUpd.Invalidate();
+            string ua = "CloseGuard/" + VersionText();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string tag = null, err = null;
+                try
+                {
+                    // 老 .NET Framework 默认还是 TLS1.0，GitHub 早就只收 1.2 了
+                    try { System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072; }
+                    catch { }
+                    tag = LatestTag(ua);
+                }
+                catch (Exception ex) { err = ex.Message; }
+                try { BeginInvoke((Action)delegate { AfterCheckUpdate(tag, err); }); }
+                catch { }
+            });
+        }
+
+        // 首选 releases/latest 的 302 跳转：不用 API，不会被 60 次/小时的匿名限额卡住
+        static string LatestTag(string ua)
+        {
+            try
+            {
+                System.Net.HttpWebRequest rq = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(ReleasesLatestUrl);
+                rq.AllowAutoRedirect = false;
+                rq.UserAgent = ua;
+                rq.Timeout = 8000;
+                rq.ReadWriteTimeout = 8000;
+                using (System.Net.HttpWebResponse rs = (System.Net.HttpWebResponse)rq.GetResponse())
+                {
+                    string t = TagFromLocation(rs.Headers["Location"]);
+                    if (!string.IsNullOrEmpty(t)) return t;
+                }
+            }
+            catch (System.Net.WebException we)
+            {
+                System.Net.HttpWebResponse rs = we.Response as System.Net.HttpWebResponse;
+                if (rs != null)
+                {
+                    string t = TagFromLocation(rs.Headers["Location"]);
+                    if (!string.IsNullOrEmpty(t)) return t;
+                }
+            }
+
+            // 兜底：跳转拿不到再问 API
+            using (System.Net.WebClient wc = new System.Net.WebClient())
+            {
+                wc.Headers.Add("User-Agent", ua);
+                wc.Headers.Add("Accept", "application/vnd.github+json");
+                string json = wc.DownloadString("https://api.github.com/repos/anion233/CloseGuard/releases/latest");
+                return JsonValue(json, "tag_name");
+            }
+        }
+
+        static string TagFromLocation(string loc)
+        {
+            if (string.IsNullOrEmpty(loc)) return null;
+            int i = loc.LastIndexOf("/tag/", StringComparison.OrdinalIgnoreCase);
+            if (i < 0) return null;
+            return loc.Substring(i + 5).Trim('/');
+        }
+
+        void AfterCheckUpdate(string tag, string err)
+        {
+            if (IsDisposed) return;
+            bCheckUpd.Text = "检查更新";
+            bCheckUpd.Invalidate();
+            string cur = VersionText();
+
+            if (string.IsNullOrEmpty(tag))
+            {
+                string why = string.IsNullOrEmpty(err) ? "没拿到发布信息" : err;
+                if (why.IndexOf("403") >= 0 || why.IndexOf("已禁止") >= 0) why = "GitHub 暂时限流";
+                else if (why.IndexOf("timed out", StringComparison.OrdinalIgnoreCase) >= 0
+                    || why.IndexOf("超时") >= 0) why = "连接超时";
+                if (why.Length > 46) why = why.Substring(0, 46) + "…";
+                Pop.Confirm(bCheckUpd, "没查到更新",
+                    "连不上 GitHub：" + why + "。可以自己去发布页看有没有新版。",
+                    "打开发布页", false, delegate { OpenUrl(ReleasesUrl); });
+                return;
+            }
+
+            string remote = tag.TrimStart('v', 'V');
+            if (CompareVersion(remote, cur) <= 0) { Tip("已是最新版本 v" + cur); return; }
+
+            Pop.Confirm(bCheckUpd, "发现新版本 v" + remote,
+                "当前是 v" + cur + "，GitHub 上已经有 v" + remote + " 的安装包和更新说明。",
+                "去下载", false, delegate { OpenUrl(RepoUrl + "/releases/tag/" + tag); });
+        }
+
+        // 版本号只按数字段比：1.0.10 > 1.0.9，缺位按 0 补
+        static int CompareVersion(string a, string b)
+        {
+            string[] x = (a ?? "").Split('.'), y = (b ?? "").Split('.');
+            int n = Math.Max(x.Length, y.Length);
+            for (int i = 0; i < n; i++)
+            {
+                int vx = 0, vy = 0;
+                if (i < x.Length) int.TryParse(x[i].Trim(), out vx);
+                if (i < y.Length) int.TryParse(y[i].Trim(), out vy);
+                if (vx != vy) return vx > vy ? 1 : -1;
+            }
+            return 0;
+        }
+
+        // 只挖一层字符串字段，够用就行，不引第三方 JSON
+        static string JsonValue(string json, string key)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            int k = json.IndexOf("\"" + key + "\"", StringComparison.Ordinal);
+            if (k < 0) return null;
+            int c = json.IndexOf(':', k + key.Length + 2);
+            if (c < 0) return null;
+            int q1 = json.IndexOf('"', c + 1);
+            if (q1 < 0) return null;
+            int q2 = json.IndexOf('"', q1 + 1);
+            if (q2 < 0) return null;
+            return json.Substring(q1 + 1, q2 - q1 - 1);
+        }
+
         static string VersionText()
         {
             try
@@ -1794,7 +1957,7 @@ namespace CloseGuard
                 case 1: return "导出一份 .txt（可直接手改），换电脑或重装时再导回来";
                 case 2: return "开机自启动与静默进托盘都在这一页；开关即时生效，不用点保存";
                 case 3: return "日志、恢复出厂设置与清空规则";
-                default: return "版本、运行位置与环境信息都在这；检查更新等仓库地址配好后开放";
+                default: return "版本、运行位置与更新都在这；作者名和发布页都能点开";
             }
         }
 
@@ -1964,8 +2127,7 @@ namespace CloseGuard
                             new Rectangle(tx, 18, 200, 20), TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
                         U.Text(g, "v" + VersionText(), T.F(15f, true), T.Ink,
                             new Rectangle(tx, 38, 240, 30), TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-                        U.Text(g, "作者 -anion-", T.F(9.2f, false), T.AccentDeep,
-                            new Rectangle(tx + 132, 44, 220, 22), TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+                        // 「作者 -anion-」不在这里画：换成 LinkText 控件，鼠标能点开主页
                         U.Text(g, "CloseGuard · 点 X 真正退出", T.F(8.6f, false), T.Muted,
                             new Rectangle(tx, 68, c.Width - pad * 2 - 60, 20),
                             TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
@@ -1975,7 +2137,10 @@ namespace CloseGuard
                         VersionRow(g, c, pad, ref y, "程序位置", Application.ExecutablePath);
                         VersionRow(g, c, pad, ref y, "数据目录", AppPaths.Dir);
                         VersionRow(g, c, pad, ref y, "运行环境", EnvText());
-                        VersionRow(g, c, pad, ref y, "更新状态", "未配置更新源");
+                        // 这一行只画标签，值由 lnRepo 控件画（可点开仓库）
+                        U.Text(g, "更新状态", T.F(8.8f, false), T.Sub,
+                            new Rectangle(pad, y, 76, 22), TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+                        y += 26;
                     }
                     break;
 
@@ -2008,3 +2173,69 @@ namespace CloseGuard
 
 
 
+
+namespace CloseGuard
+{
+    // 「看起来还是文字、点下去开浏览器」的链接：不加胶囊底、不描边，
+    // 悬停压一条下划线，像素风下换成 2px 直角线，跟卡片排版融在一起。
+    internal class LinkText : Control
+    {
+        bool hot, down;
+
+        public string Url = "";
+
+        public LinkText()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            SetStyle(ControlStyles.Selectable, false);
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+            T.Bind(this, 9.2f, false);
+            Height = 22;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hot = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            down = false;
+            Invalidate();
+            if (ClientRectangle.Contains(e.Location) && !string.IsNullOrEmpty(Url)) Open();
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            // 从别的窗口回来时 MouseLeave 收不到，指针不在就当场退掉悬停态
+            if (hot && !ClientRectangle.Contains(PointToClient(Cursor.Position))) { hot = false; down = false; }
+
+            Graphics g = e.Graphics;
+            U.BackFromParent(g, this, T.Card);
+            g.SmoothingMode = T.Pixel ? SmoothingMode.None : SmoothingMode.AntiAlias;
+
+            Color fg = hot ? T.Accent : T.AccentDeep;
+            if (down) fg = U.Mix(fg, T.Ink, 0.35f);
+            U.Text(g, Text, Font, fg, new Rectangle(0, 0, Width, Height),
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+            if (hot)
+            {
+                int w = Math.Min(Width, TextRenderer.MeasureText(Text, Font).Width);
+                int y = Height - (T.Pixel ? 4 : 3);
+                using (Pen p = new Pen(fg, T.Pixel ? 2f : 1f))
+                    g.DrawLine(p, 0, y, Math.Max(1, w), y);
+            }
+        }
+
+        void Open()
+        {
+            try { Process.Start(new ProcessStartInfo(Url) { UseShellExecute = true }); }
+            catch
+            {
+                try { Process.Start(Url); } catch { }
+            }
+        }
+    }
+}

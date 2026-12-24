@@ -842,6 +842,7 @@ namespace CloseGuard
         LinkText lnAuthor;            // 关于页「作者 -anion-」：点开 GitHub 主页
         LinkText lnRepo;              // 关于页「更新状态」后面的仓库地址：点开仓库
         Toggle tgStart;
+        bool lockStart;               // 自启写失败回弹开关时拦住 CheckedChanged 再触发一次
         Slider slAlpha, slBlur, slScrim;
         Swatch[] sw;
         ToastPill toast;
@@ -983,9 +984,17 @@ namespace CloseGuard
             tgStart.Checked = main != null && main.AutostartOn();
             tgStart.CheckedChanged += delegate
             {
-                if (main == null) return;
-                main.Autostart(tgStart.Checked);
-                Tip(tgStart.Checked ? "开机自启已开启" : "开机自启已关闭");
+                if (main == null || lockStart) return;
+                bool want = tgStart.Checked;
+                if (main.Autostart(want))
+                    Tip(want ? "开机自启已开启，登录后静默进托盘" : "开机自启已关闭");
+                else
+                {
+                    lockStart = true;          // 没写进注册表就别让开关骗人，弹回去
+                    tgStart.Checked = !want;
+                    lockStart = false;
+                    Tip("开机自启没写进去，详见日志");
+                }
             };
             Controls.Add(tgStart);
 
@@ -2100,6 +2109,9 @@ namespace CloseGuard
                     U.Text(g, "登录 Windows 后静默进托盘，不弹界面（写 HKCU\\Run）",
                         T.F(8.8f, false), T.Muted, new Rectangle(pad, 58, c.Width - pad * 2, 18),
                         TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+                    U.Text(g, "登记命令：" + (main == null ? "还没写入开机自启" : main.AutostartHint()), T.F(8.2f, false), T.Muted,
+                        new Rectangle(pad, 104, c.Width - pad * 2, 18),
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.PathEllipsis);
                     U.Text(g, "关掉自启也不会影响正在运行的监听；随时可以在这里改回来",
                         T.F(8.6f, false), T.Muted, new Rectangle(pad, 78, c.Width - pad * 2, 18),
                         TextFormatFlags.Left | TextFormatFlags.VerticalCenter);

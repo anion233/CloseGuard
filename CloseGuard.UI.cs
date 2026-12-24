@@ -5136,8 +5136,6 @@ namespace CloseGuard
         }
         internal void SettingsToast(string s) { Toast(s); }
         internal void RewireWatcher() { watcher.Config = cfg; }
-        internal bool AutostartOn() { return IsAutostartOn(); }
-        internal void Autostart(bool on) { SetAutostart(on); }
         internal void ToastNow(string s) { Toast(s); }
 
         void OpenSettings()
@@ -5321,28 +5319,81 @@ namespace CloseGuard
             catch { return false; }
         }
 
-        void SetAutostart(bool on)
+        // Run 里登记的那整条命令；没登记就是空串
+        static string AutostartCommand()
         {
             try
             {
-                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey, true))
-                {
-                    if (k == null) return;
-                    if (on)
-                    {
-                        k.SetValue(RunValue, "\"" + Application.ExecutablePath + "\" --tray");
-                        Logger.Write("已开启开机自启");
-                    }
-                    else
-                    {
-                        k.DeleteValue(RunValue, false);
-                        Logger.Write("已关闭开机自启");
-                    }
-                }
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey))
+                    return k == null ? "" : ((k.GetValue(RunValue) as string) ?? "");
             }
-            catch (Exception ex) { MessageBox.Show(this, "设置开机自启失败: " + ex.Message); }
+            catch { return ""; }
         }
 
+        // 从命令行里抠出 exe 路径（带不带引号都认）
+        static string AutostartExe(string cmd)
+        {
+            if (string.IsNullOrEmpty(cmd)) return "";
+            string s = cmd.Trim();
+            if (s.StartsWith("\""))
+            {
+                int e = s.IndexOf('"', 1);
+                return e > 1 ? s.Substring(1, e - 1) : s.Trim('"');
+            }
+            int sp = s.IndexOf(' ');
+            return sp > 0 ? s.Substring(0, sp) : s;
+        }
+
+        // 只写注册表，成功返回 true；失败留日志不弹窗（启动时的自动纠偏要用）
+        bool WriteAutostart(bool on)
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RunKey))
+                {
+                    if (k == null) return false;
+                    if (on) k.SetValue(RunValue, "\"" + Application.ExecutablePath + "\" --tray", RegistryValueKind.String);
+                    else if (k.GetValue(RunValue) != null) k.DeleteValue(RunValue, false);
+                }
+                return true;
+            }
+            catch (Exception ex) { Logger.Write("写开机自启失败：" + ex.Message); return false; }
+        }
+
+        // 程序被挪过目录、换过安装位置之后，Run 里还是旧路径 → 开机根本拉不起来，这里自动纠偏
+        internal void SyncAutostartPath()
+        {
+            try
+            {
+                string cmd = AutostartCommand();
+                if (cmd.Length == 0) return;                        // 没开自启就不用管
+                string oldExe = AutostartExe(cmd);
+                string now = Application.ExecutablePath;
+                if (string.Equals(oldExe, now, StringComparison.OrdinalIgnoreCase)) return;
+                if (WriteAutostart(true)) Logger.Write("自启路径已修正：" + oldExe + " → " + now);
+            }
+            catch { }
+        }
+
+        internal bool AutostartOn() { return IsAutostartOn(); }
+
+        // 启动页要显示「当前登记的命令」，让状态可核对
+        internal string AutostartHint()
+        {
+            string cmd = AutostartCommand();
+            return cmd.Length == 0 ? "还没写入开机自启" : cmd;
+        }
+
+        // 返回是否真的写进去了：开关失败要回弹，不能只是变个颜色
+        internal bool Autostart(bool on)
+        {
+            bool ok = WriteAutostart(on);
+            Logger.Write(ok ? (on ? "已开启开机自启 → " + Application.ExecutablePath : "已关闭开机自启")
+                            : (on ? "开启开机自启失败" : "关闭开机自启失败"));
+            if (!ok)
+                MessageBox.Show(this, (on ? "开启" : "关闭") + "开机自启失败：没能写进 HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run，详情见日志。", "CloseGuard");
+            return ok;
+        }
         // ---------------- 窗口状态 ----------------
         string BoundsFile { get { return Path.Combine(AppPaths.Dir, "window.txt"); } }
 

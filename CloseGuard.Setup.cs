@@ -17,7 +17,7 @@ namespace CloseGuardSetup
 {
     static class Ver
     {
-        public const string Num = "1.0.1";
+        public const string Num = "1.0.2";
         public const string Author = "-anion-";
         public const string AppName = "CloseGuard";
         public const string RunValue = "CloseGuard";
@@ -96,18 +96,34 @@ namespace CloseGuardSetup
             catch { }
         }
 
-        public static void SetAutostart(string exe, bool on)
+        // 写给安装目标那一个 exe（HKCU\Run，不需要管理员）；失败返回 false，安装完成后按真实结果报状态
+        public static bool SetAutostart(string exe, bool on)
         {
             try
             {
-                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Paths.RunKey, true))
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Paths.RunKey))
                 {
-                    if (k == null) return;
+                    if (k == null) return false;
                     if (on) k.SetValue(Ver.RunValue, "\"" + exe + "\" --tray", RegistryValueKind.String);
                     else if (k.GetValue(Ver.RunValue) != null) k.DeleteValue(Ver.RunValue, false);
                 }
+                return on ? AutostartFor(exe) : !AutostartFor(exe);
             }
-            catch { }
+            catch { return false; }
+        }
+
+        // 回读核对：Run 里的命令是不是指向这个 exe
+        public static bool AutostartFor(string exe)
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Paths.RunKey))
+                {
+                    string v = k == null ? null : (k.GetValue(Ver.RunValue) as string);
+                    return v != null && v.IndexOf(exe, StringComparison.OrdinalIgnoreCase) >= 0;
+                }
+            }
+            catch { return false; }
         }
 
         public static void WriteUninstall(string dir)
@@ -457,7 +473,8 @@ namespace CloseGuardSetup
             HideSetupControls();
             string exe2 = Path.Combine(target, Ver.AppName + ".exe");
             lbDone2.Text = "已经装到：" + target + "\r\n开机自启：" + (tgAuto.Checked ? "已开启" : "未开启")
-                + "　桌面快捷方式：" + (tgDesk.Checked ? "已创建" : "未创建")
+                + "　桌面快捷方式：" + (tgDesk.Checked ? "已创建" : "未创建") + (tgAuto.Checked ? (Inst.AutostartFor(exe2) ? "" : "（自启写入失败）") : "")
+                + (tgAuto.Checked && !Inst.AutostartFor(exe2) ? "`r`n自启没能写进 HKCU\\Run，可以到 设置 → 启动 再开一次" : "")
                 + (Directory.Exists(Paths.DataDir) ? "\r\n原有配置与日志保留在 " + Paths.DataDir : "");
             bInstall.Text = "完成";
             bInstall.Bounds = new Rectangle(440, 364, 96, 36);

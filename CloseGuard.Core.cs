@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -942,6 +942,7 @@ namespace CloseGuard
                 }
 
                 MainForm win = new MainForm(tray);
+                win.SyncAutostartPath();   // 换过目录/安装位置后把 Run 里的旧路径改成现在这一个
                 // 排障：--demo=alert|toast|pop|tip 启动后把某一层"弹出来的东西"摊出来，供无鼠标环境核对三主题
                 string demoArg = null;
                 if (args != null)
